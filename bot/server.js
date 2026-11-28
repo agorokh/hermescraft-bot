@@ -191,22 +191,21 @@ const chatRepeatGuard = createChatRepeatGuard();
 
 function refusePublicChat(message, fromRouter) {
   if (fromRouter === true || String(message).trimStart().startsWith('/')) return null;
+  // Studio stays armed through the mode change at the end of the sitting.
+  const studioRefusal = refuseStudioChat(message, studioSessionOn());
+  if (studioRefusal) {
+    log(`[chat-studio] not sent: ${String(message).slice(0, 80)}`);
+    return studioRefusal;
+  }
   // Under open sky, "underground" / "dark down here" is wrong (#592 finding 2).
   const here = { sky: 'unknown' };
-  let studio = false;
   try {
     const b = ensureBot();
-    studio = studioFlightEnabled(b);
     here.sky = skyAboveBot(b);
     here.y = b.entity.position.y;
     // Same day test as the status line (briefState).
     if (Number.isFinite(b.time?.timeOfDay)) here.isDay = b.time.timeOfDay < 12000;
   } catch {}
-  const studioRefusal = refuseStudioChat(message, studio);
-  if (studioRefusal) {
-    log(`[chat-studio] not sent: ${String(message).slice(0, 80)}`);
-    return studioRefusal;
-  }
   const skyClaim = refuseSkyClaim(message, here);
   if (skyClaim) {
     log(`[chat-sky] not sent (sky open): ${String(message).slice(0, 80)}`);
@@ -252,7 +251,7 @@ async function shadowRoute(bot, body, sender, primaryResult) {
 import { installQuestEngine, isCompanionSpeaker } from './lib/quests.js';
 import { installFollowOnJoin, trackWorldName, currentWorldName } from './lib/follow_on_join.js';
 import { adaptStudioRoute, createStudioCoBuild } from './lib/studio_cobuild.js';
-import { STUDIO_NO_REMOTE_PLACEMENT, studioFlightEnabled, studioSessionOn } from './lib/studio_flight.js';
+import { STUDIO_NO_REMOTE_PLACEMENT, studioSessionOn } from './lib/studio_flight.js';
 import { cancelBackgroundTask } from './lib/task_cancel.js';
 import { ROUTER_CHAT, chatRepeatRefusal, createChatRepeatGuard } from './lib/chat_repeat.js';
 import { refuseSkyClaim } from './lib/chat_sky_claim.js';

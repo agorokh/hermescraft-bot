@@ -2078,6 +2078,20 @@ function briefState() {
   return state;
 }
 
+// What GET /health answers. `world` is the world's own name: the dimension
+// type reads "overworld" in a scenario world too, so the host's anchor script
+// needs the name to tell a character parked in another world from one at home
+// (#592). Kept out of briefState so the brain's per-action state is unchanged.
+function healthPayload() {
+  return {
+    ok: true,
+    connected: botReady,
+    username: config.mc.username,
+    server: `${config.mc.host}:${config.mc.port}`,
+    world: (bot && botReady && currentWorldName(bot)) || null,
+  };
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // State Collection
 // ═══════════════════════════════════════════════════════════════════
@@ -4485,12 +4499,7 @@ const httpServer = http.createServer(async (req, res) => {
         return respond(res, 200, { ok: true, data: readBuildClaimResult() });
       }
       if (path === '/health' || path === '/') {
-        return respond(res, 200, {
-          ok: true,
-          connected: botReady,
-          username: config.mc.username,
-          server: `${config.mc.host}:${config.mc.port}`,
-        });
+        return respond(res, 200, healthPayload());
       }
 
       if (path === '/status') {

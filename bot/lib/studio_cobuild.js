@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Vec3 } from 'vec3';
 import { actionOutcomeFailed } from './action_outcome.js';
+import { broadcastMentionsMe, CURRENT_CAST, stripMentionPrefix } from './chat.js';
 import { currentWorldName } from './follow_on_join.js';
 import { findPlayerEntity } from './player_utils.js';
 import { isCompanionSpeaker } from './quests.js';
@@ -98,6 +99,32 @@ const ANSWER_WORDS = new Set([
   'ok', 'okay', 'sure', 'please', 'pls', 'thanks', 'it', 'its', "it's", 'is', 'do', 'build', 'can', 'will', 'want', 'wanna',
   'to', 'that', 'this', 'one', 'the', 'leg', 'let', 'turn', 'got', 'go', 'ahead', 'on', 'take', 'have',
 ]);
+
+const LEG_DIRECTIONS = { ne: 'northeast', nw: 'northwest', se: 'southeast', sw: 'southwest' };
+
+function normalizeSectionName(text) {
+  return String(text ?? '').toLowerCase()
+    .replace(/[’]/g, "'")
+    .replace(/\b(north|south)[\s-]*(east|west)\b/g, '$1$2')
+    .replace(/\b(ne|nw|se|sw)\b/g, direction => LEG_DIRECTIONS[direction])
+    .replace(/[^a-z' ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Recognize a section name by itself or in a short, explicit request to take it. */
+export function namedStudioSection(text, sections) {
+  const line = String(text ?? '');
+  const mention = CURRENT_CAST.find(name => broadcastMentionsMe(line, name) === name);
+  const request = normalizeSectionName(mention ? stripMentionPrefix(line, mention) : line)
+    .replace(/^please /, '')
+    .replace(/^(?:(?:i want|i'd like)(?: to (?:build|take|do))?|(?:i'll|i will|can i|let me) (?:build|take|do|have)|give me) /, '')
+    .replace(/^the /, '')
+    .replace(/(?: (?:please|myself))+$/, '')
+    .replace(/ (?:leg|one)$/, '');
+  if (!request) return null;
+  return sections.find(section => normalizeSectionName(section.label).replace(/ leg$/, '') === request) || null;
+}
 
 /** Where the design goes: on the ground, a few blocks east of the child, centred on them. */
 export function studioSiteFor(bot, anchor, footprint, gap = STUDIO_COBUILD_DEFAULTS.siteGap) {
@@ -307,11 +334,13 @@ export function createStudioCoBuild({ bot, actions, log = () => {}, isBusy = () 
     try { bot.chat(text); } catch { /* chat can fail while reconnecting */ }
   };
 
-  function waitForAnswer(stopped, child) {
+  function waitForAnswer(stopped, plan, section) {
     return new Promise((resolve) => {
       const started = Date.now();
       const offer = {
-        child,
+        child: plan.child,
+        planId: plan.id,
+        section,
         finish(answer) {
           if (pendingOffer !== offer) return;
           pendingOffer = null;
@@ -342,12 +371,61 @@ export function createStudioCoBuild({ bot, actions, log = () => {}, isBusy = () 
       && entity.position.distanceTo(bot.entity.position) <= cfg.answerRadius);
   }
 
+  function planHere() {
+    if (!bot.entity || !studioFlightEnabled(bot)) return null;
+    const plan = readPlan(planDir);
+    if (!plan) return null;
+    const here = currentWorldName(bot);
+    if (plan.world && here && plan.world !== here) return null;
+    const origin = new Vec3(plan.origin.x, plan.origin.y, plan.origin.z);
+    return bot.entity.position.distanceTo(origin) <= cfg.joinRadius ? plan : null;
+  }
+
+  function currentOffer(plan, now) {
+    const offer = readJson(marker(planDir, plan, 'offer'));
+    return offer && Number.isFinite(offer.at) && now - offer.at <= cfg.offerLockTtlMs ? offer : null;
+  }
+
+  function reserveNamedSection(username, plan, section, now) {
+    const origin = new Vec3(plan.origin.x, plan.origin.y, plan.origin.z);
+    const player = findPlayerEntity(bot, username);
+    if (isCompanionSpeaker(username, bot.username)
+      || !player?.position || player.position.distanceTo(origin) > cfg.answerRadius) return false;
+    // All nearby bodies consume the line. The offer owner, or the lead
+    // between offers, is responsible for answering it.
+    const speaker = currentOffer(plan, now)?.by || plan.lead;
+    if (!sameName(speaker, bot.username)) return true;
+    const existing = planState(planDir, plan).claims.get(section.name);
+    if (existing?.child && sameName(existing.by, username)) return true;
+    if (!planIsLive(planDir, plan, now, cfg.planTtlMs)) {
+      say('This build has ended. Ask me to start a new one!');
+      return true;
+    }
+    if (!claimSection(planDir, plan, section.name, username, true, now)) {
+      const owner = planState(planDir, plan).claims.get(section.name);
+      if (!owner?.child || !sameName(owner.by, username)) say(`The ${section.label} is already taken. Try another leg!`);
+      return true;
+    }
+    say(`The ${section.label} is yours!`);
+    if (pendingOffer?.planId === plan.id && pendingOffer.section === section.name) {
+      pendingOffer.finish({ kind: 'reserved' });
+    }
+    return true;
+  }
+
   /**
    * Feed every chat line here. True when the line answers an open offer: this
    * character's own (it then acts on it), or another character's (the line is
    * then not this character's to route or hand to the brain).
    */
   function onChat(username, message) {
+    if (tornDown || !username) return false;
+    const now = Date.now();
+    const plan = planHere();
+    const section = plan && namedStudioSection(message, plan.sections);
+    if (section && now - lastActivity(planDir, plan) <= cfg.planTtlMs) {
+      return reserveNamedSection(username, plan, section, now);
+    }
     const kind = classifyStudioAnswer(message);
     if (!kind) return false;
     if (pendingOffer) {
@@ -355,11 +433,7 @@ export function createStudioCoBuild({ bot, actions, log = () => {}, isBusy = () 
       pendingOffer.finish({ kind, from: username });
       return true;
     }
-    if (!studioFlightEnabled(bot)) return false;
-    const plan = readPlan(planDir);
-    if (!plan || !planIsLive(planDir, plan, Date.now(), cfg.planTtlMs)) return false;
-    const offer = readJson(marker(planDir, plan, 'offer'));
-    if (!offer || !Number.isFinite(offer.at) || Date.now() - offer.at > cfg.offerLockTtlMs) return false;
+    if (!plan || !planIsLive(planDir, plan, now, cfg.planTtlMs) || !currentOffer(plan, now)) return false;
     return mayAnswer(username, plan.child);
   }
 
@@ -402,9 +476,10 @@ export function createStudioCoBuild({ bot, actions, log = () => {}, isBusy = () 
           try {
             // Another character may have taken it while this one waited its turn to ask.
             if (planState(planDir, plan).claims.has(section.name)) continue;
-            say(`Next: the ${section.label}. Want to build it yourself? Say "mine"!`);
-            const answer = await waitForAnswer(halted, plan.child);
-            if (answer.kind === 'stopped') continue;
+            const waiting = waitForAnswer(halted, plan, section.name);
+            say(`Next: the ${section.label}. Say "mine" or name the leg you want!`);
+            const answer = await waiting;
+            if (answer.kind === 'stopped' || answer.kind === 'reserved') continue;
             if (answer.kind === 'mine') {
               if (claimSection(planDir, plan, section.name, answer.from, true)) say(`The ${section.label} is yours!`);
               continue;
@@ -506,18 +581,9 @@ export function createStudioCoBuild({ bot, actions, log = () => {}, isBusy = () 
 
   /** Let an idle character join a plan another character started. Returns a teardown. */
   function install() {
-    // A live plan at this character's site, or null.
-    const planHere = () => {
-      if (!bot.entity || !studioFlightEnabled(bot)) return null;
-      const plan = readPlan(planDir);
-      if (!plan || !planIsLive(planDir, plan, Date.now(), cfg.planTtlMs)) return null;
-      const here = currentWorldName(bot);
-      if (plan.world && here && plan.world !== here) return null;
-      const origin = new Vec3(plan.origin.x, plan.origin.y, plan.origin.z);
-      return bot.entity.position.distanceTo(origin) <= cfg.joinRadius ? plan : null;
-    };
     const timer = setInterval(() => {
-      const plan = planHere();
+      const nearby = planHere();
+      const plan = planIsLive(planDir, nearby, Date.now(), cfg.planTtlMs) ? nearby : null;
       // A character whose own legs are done stays quiet until the others finish theirs.
       bot._studioPlanNearby = Boolean(plan);
       if (!plan || active || isBusy()) return;

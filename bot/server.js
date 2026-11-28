@@ -193,13 +193,20 @@ function refusePublicChat(message, fromRouter) {
   if (fromRouter === true || String(message).trimStart().startsWith('/')) return null;
   // Under open sky, "underground" / "dark down here" is wrong (#592 finding 2).
   const here = { sky: 'unknown' };
+  let studio = false;
   try {
     const b = ensureBot();
+    studio = studioFlightEnabled(b);
     here.sky = skyAboveBot(b);
     here.y = b.entity.position.y;
     // Same day test as the status line (briefState).
     if (Number.isFinite(b.time?.timeOfDay)) here.isDay = b.time.timeOfDay < 12000;
   } catch {}
+  const studioRefusal = refuseStudioChat(message, studio);
+  if (studioRefusal) {
+    log(`[chat-studio] not sent: ${String(message).slice(0, 80)}`);
+    return studioRefusal;
+  }
   const skyClaim = refuseSkyClaim(message, here);
   if (skyClaim) {
     log(`[chat-sky] not sent (sky open): ${String(message).slice(0, 80)}`);
@@ -245,10 +252,11 @@ async function shadowRoute(bot, body, sender, primaryResult) {
 import { installQuestEngine, isCompanionSpeaker } from './lib/quests.js';
 import { installFollowOnJoin, trackWorldName, currentWorldName } from './lib/follow_on_join.js';
 import { adaptStudioRoute, createStudioCoBuild } from './lib/studio_cobuild.js';
-import { STUDIO_NO_REMOTE_PLACEMENT, studioSessionOn } from './lib/studio_flight.js';
+import { STUDIO_NO_REMOTE_PLACEMENT, studioFlightEnabled, studioSessionOn } from './lib/studio_flight.js';
 import { cancelBackgroundTask } from './lib/task_cancel.js';
 import { ROUTER_CHAT, chatRepeatRefusal, createChatRepeatGuard } from './lib/chat_repeat.js';
 import { refuseSkyClaim } from './lib/chat_sky_claim.js';
+import { refuseStudioChat } from './lib/chat_studio.js';
 import { startSurvivalTick } from './lib/survival.js';
 
 let _bark_tear_down = null;
@@ -1041,11 +1049,9 @@ async function handleIntentRouterActionResult({ username, route, result, channel
 }
 
 async function handleChat(username, message) {
-  // "mine" / "you do it" while a studio section is on offer (by this character
-  // or by another one) is the answer to that offer, not a line for the router
-  // or the brain.
+  // Studio choices and offer answers are handled before the intent router.
   if (_studio?.onChat(username, message)) {
-    log(`[Studio] <${username}> answered an open offer: ${String(message).slice(0, 60)}`);
+    log(`[Studio] <${username}> made a section choice: ${String(message).slice(0, 60)}`);
     return;
   }
   const knownNames = buildKnownNames(getMyName(), getNearbyPlayerNames());

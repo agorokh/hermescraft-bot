@@ -70,10 +70,13 @@ The server log for those sessions has no command, teleport, kick or movement-rej
   and changes nothing.
 - In a studio session it puts the design on the ground 6 blocks east of the child, writes a plan
   file, and both characters work through the legs. Before each leg a character asks
-  `Next: the north-east leg. Want to build it yourself? Say "mine"!` and waits 8 seconds.
+  `Next: the north-east leg. Say "mine" or name the leg you want!` and waits 8 seconds.
   "mine" (or "me", "yes") leaves that leg to the child; "you do it" starts it at once.
   Only a line that is nothing but an answer counts: "look at me" is ordinary chat, and a bare
   "ok" is left to run out, so the character builds.
+- A nearby player can name any unclaimed leg during the co-build, including a different leg
+  from the current offer. "I want the north-west leg", "can I take SW?" and "NW" all work.
+  A leg that a character has started or another player has reserved stays with that builder.
 - The character that was asked takes legs from the start of the list, the other from the far
   end. Only one offer is open at a time, so "mine" always means one leg.
 - An answer counts from the child who asked, or from a player standing within 32 blocks of the
@@ -82,8 +85,10 @@ The server log for those sessions has no command, teleport, kick or movement-rej
   under one lock. A plan stops blocking new requests 45 minutes after its last claimed or
   finished leg.
 - "Rosie stop" stops both characters. A character that reconnects finishes the leg it had begun.
-- While a plan runs the characters make no idle remarks, and a character never reacts to a block
-  that it or another character placed.
+- While a plan runs the characters make no idle barks, and a character never reacts to a block
+  that it or another character placed. The co-build controller provides progress narration
+  from the live build. Public brain chat declines standalone thinking filler and Studio
+  progress claims, so a guess cannot announce a completed leg.
 
 Characters are separate processes and agree through files in `HERMESCRAFT_STUDIO_PLAN_DIR`
 (default `~/.hermescraft/studio-plans`), which both bodies must share.
@@ -115,4 +120,3 @@ counts from the server console:
 
 - No creative world exists on the family server; these trials ran on a separate instance.
 - Not seen on a Bedrock device, and not tried with a child.
-- The child cannot yet pick a leg by name ("I want the north-west one"), only answer an offer.

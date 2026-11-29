@@ -6,8 +6,8 @@ const FILLER = /^(?:(?:hmm+|still) )?thinking$/;
 const BUILD_PART = /\b(?:tower|spire|platform|legs?|our parts?|my part|the build)\b/;
 const PROGRESS = /\b(?:done|finished|completed?|built|placed|halfway|coming along|in progress)\b|\b(?:i'm|we're|i am|we are|currently) (?:now )?(?:working on|building|finishing)\b/;
 const PLACED_COUNT = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:[a-z]+ ){0,3}blocks? (?:already|so far|placed|down)\b|\b(?:built|placed) (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:[a-z]+ ){0,3}blocks?\b/;
-const ASSIGNING = /\b(?:i'll|we'll|i will|we will) (?:take|build|do|handle|work on) |\b(?:i'm|we're|i am|we are) (?:taking|doing|handling) /;
-const DIRECTING = /(?:take|build|do|handle|work on) /;
+const ASSIGNING = /\b(?:i'll|we'll|i will|we will) \b(?:take|build|do|handle|work on) |\b(?:i'm|we're|i am|we are) \b(?:taking|doing|handling) /;
+const DIRECTING = /\b(?:take|build|do|handle|work on) /;
 const SECTION_TARGET = /(?:the |a |my |our |your )?(?:(?:north ?(?:east|west)|south ?(?:east|west)|ne|nw|se|sw) )?(?:legs?|(?:eiffel )?tower|spire|platform|parts?)\b/;
 const SECTION_ASSIGNMENT = new RegExp(
   `(?:${ASSIGNING.source}|(?:^|\\b(?:${CURRENT_CAST.join('|')}) )${DIRECTING.source})${SECTION_TARGET.source}`,

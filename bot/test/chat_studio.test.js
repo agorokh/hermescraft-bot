@@ -41,6 +41,11 @@ test('the studio guard keeps conversation, ideas, and material requests', () => 
     'Want to build the south-east leg together?',
     "I'll take a look at the tower.",
     "I'll do the gathering while you finish the legs.",
+    'Steve, rebuild the tower.',
+    'Steve, undo the platform.',
+    'Steve, retake the south-west leg.',
+    "I'll rebuild the tower.",
+    "I'm undoing the platform.",
     'Thinking about building something together.',
   ]) assert.equal(refuseStudioChat(message, true), null, message);
 });

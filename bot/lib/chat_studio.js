@@ -1,10 +1,17 @@
+import { CURRENT_CAST } from './chat.js';
+
 // The co-build controller narrates its own claims and completed placements.
 // A brain cannot establish studio progress from conversation history.
 const FILLER = /^(?:(?:hmm+|still) )?thinking$/;
 const BUILD_PART = /\b(?:tower|spire|platform|legs?|our parts?|my part|the build)\b/;
 const PROGRESS = /\b(?:done|finished|completed?|built|placed|halfway|coming along|in progress)\b|\b(?:i'm|we're|i am|we are|currently) (?:now )?(?:working on|building|finishing)\b/;
 const PLACED_COUNT = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:[a-z]+ ){0,3}blocks? (?:already|so far|placed|down)\b|\b(?:built|placed) (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:[a-z]+ ){0,3}blocks?\b/;
-const SECTION_ASSIGNMENT = /\b(?:i'll|we'll|i will|we will) (?:take|build|do|handle|work on)\b|\b(?:i'm|we're|i am|we are) (?:taking|doing|handling)\b|^(?:(?:rosie|steve) )?(?:take|build|do|handle|work on) (?:the|a)\b/;
+const ASSIGNING = /\b(?:i'll|we'll|i will|we will) (?:take|build|do|handle|work on) |\b(?:i'm|we're|i am|we are) (?:taking|doing|handling) /;
+const DIRECTING = /(?:take|build|do|handle|work on) /;
+const SECTION_TARGET = /(?:the |a |my |our |your )?(?:(?:north ?(?:east|west)|south ?(?:east|west)|ne|nw|se|sw) )?(?:legs?|(?:eiffel )?tower|spire|platform|parts?)\b/;
+const SECTION_ASSIGNMENT = new RegExp(
+  `(?:${ASSIGNING.source}|(?:^|\\b(?:${CURRENT_CAST.join('|')}) )${DIRECTING.source})${SECTION_TARGET.source}`,
+);
 const SEEN_PLACEMENT = /\bi see (?:[a-z]+ ){1,8}already placed\b/;
 const PLACEMENT_PROBLEM = /\b(?:(?:failed|tried|struggling) to place|couldn't place|tried placing) (?:[a-z]+ ){0,3}blocks?\b|\bblocks? (?:keep |keeps |are |is )?failing to place\b/;
 
@@ -15,7 +22,7 @@ export function refuseStudioChat(message, studio) {
     return { result: 'Keep thinking quietly until you have something to say to the player.', refused: true };
   }
   if (!studio) return null;
-  const buildNarration = BUILD_PART.test(line) && (PROGRESS.test(line) || SECTION_ASSIGNMENT.test(line));
+  const buildNarration = SECTION_ASSIGNMENT.test(line) || (BUILD_PART.test(line) && PROGRESS.test(line));
   const placementReport = PLACED_COUNT.test(line) || SEEN_PLACEMENT.test(line) || PLACEMENT_PROBLEM.test(line);
   if (!buildNarration && !placementReport) return null;
   return {

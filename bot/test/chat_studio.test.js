@@ -9,6 +9,11 @@ test('studio announcements and bare thinking stay off public brain chat', () => 
     "back to survival! tower's coming along - 13 iron blocks already",
     '13 iron blocks already',
     'The north-west leg is finished.', "I'm building the north-east leg by hand.",
+    "i'll take the south-east leg then. got iron blocks ready",
+    'Steve, build the south-east leg at 366,-60,-72! I’m gathering smooth stone.',
+    'i see iron and smooth stone already placed. rosie, where are you?',
+    'tried placing blocks but got path errors. rosie, you might need to place the leg yourself',
+    'blocks keep failing to place. rosie, you might need to build the leg yourself',
   ]) {
     assert.equal(refuseStudioChat(message, true)?.refused, true, message);
     assert.equal(refuseStudioChat(message, false), null, message);
@@ -29,6 +34,7 @@ test('the studio guard keeps conversation, ideas, and material requests', () => 
   for (const message of [
     'Hey, good to see you!', 'What should we build next?', 'Can you bring me 13 iron blocks?',
     'I have 13 iron blocks in my inventory.', 'I like building the tower with you.',
+    'Want to build the south-east leg together?',
     'Thinking about building something together.',
   ]) assert.equal(refuseStudioChat(message, true), null, message);
 });

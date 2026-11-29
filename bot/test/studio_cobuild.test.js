@@ -10,6 +10,7 @@ import {
   claimSection,
   classifyStudioAnswer,
   createStudioCoBuild,
+  namedStudioSection,
   planIsLive,
   planState,
   readPlan,
@@ -102,6 +103,17 @@ test('a routed library build of a studio design becomes the co-build action', ()
   assert.deepEqual(adaptStudioRoute({ matched: false }, 'Kid'), { matched: false });
 });
 
+test('a named leg is a choice only when the whole line asks for it', () => {
+  const sections = [{ name: 'leg_nw', label: 'north-west leg' }, { name: 'leg_sw', label: 'south-west leg' }];
+  for (const line of ['NW', 'northwest leg', 'I want the north west one', 'Rosie can I have the NW leg?',
+    'Rosie, can I build the NW leg myself?']) {
+    assert.equal(namedStudioSection(line, sections)?.name, 'leg_nw', line);
+  }
+  for (const line of ["I don't want the NW leg", 'I want you to build NW', 'look at the NW leg', 'NW or SW?', 'mine']) {
+    assert.equal(namedStudioSection(line, sections), null, line);
+  }
+});
+
 test('the site is on the ground east of the child, even when the child is hovering', () => {
   const bot = character('Rosie');
   assert.deepEqual(studioSiteFor(bot, new Vec3(10.7, 64, -3.2), [16, 16]), { x: 16, y: 64, z: -12 });
@@ -135,11 +147,11 @@ test('one character offers every leg first, leaves the one the child takes, and 
   for (const b of built) assert.deepEqual([b.name, b.x, b.y, b.z], ['eiffel_tower', 6, 64, -8]);
   assert.deepEqual(bot.lines, [
     'Yes! The Eiffel Tower. We build it by hand, one part at a time.',
-    'Next: the north-east leg. Want to build it yourself? Say "mine"!',
-    'Next: the south-east leg. Want to build it yourself? Say "mine"!',
+    'Next: the north-east leg. Say "mine" or name the leg you want!',
+    'Next: the south-east leg. Say "mine" or name the leg you want!',
     'The south-east leg is yours!',
-    'Next: the south-west leg. Want to build it yourself? Say "mine"!',
-    'Next: the north-west leg. Want to build it yourself? Say "mine"!',
+    'Next: the south-west leg. Say "mine" or name the leg you want!',
+    'Next: the north-west leg. Say "mine" or name the leg you want!',
     'Our parts are done. The south-east leg is yours to build!',
   ]);
   assert.match(result.result, /done; Rosie built 3 parts/);
@@ -147,6 +159,40 @@ test('one character offers every leg first, leaves the one the child takes, and 
   assert.equal(planState(dir, plan).claims.get('leg_se').child, true);
   assert.equal(planIsLive(dir, plan), false, 'a finished plan does not block the next request');
   assert.equal(bot._studioPlanActive, false);
+});
+
+test('both characters respect a named choice of a different leg and an in-flight claim', async (t) => {
+  const dir = studioEnv(t);
+  const rosie = character('Rosie');
+  const steve = character('Steve');
+  const built = [];
+  const helper = createStudioCoBuild({ bot: steve, actions: builder(steve, built), dir, timing: TIMING });
+  const leadActions = builder(rosie, built);
+  const lead = createStudioCoBuild({ bot: rosie, dir, timing: TIMING, actions: {
+    ...leadActions,
+    async build_schematic(body) {
+      const result = leadActions.build_schematic(body);
+      if (body.section === 'leg_ne') {
+        assert.equal(lead.onChat('Kid', 'I want the north-east leg'), true);
+        assert.equal(lead.onChat('Kid', 'can I take the SE leg'), true);
+      }
+      return result;
+    },
+  } });
+  rosie.onLine = text => {
+    if (!text.startsWith('Next: the north-east leg')) return;
+    assert.equal(helper.onChat('Kid', 'I want the south-west leg'), true);
+    assert.equal(lead.onChat('Kid', 'I want the south-west leg'), true);
+    assert.equal(lead.onChat('Steve', 'I want the north-west leg'), false);
+  };
+  await lead.start({ name: 'eiffel_tower', player: 'Kid' });
+  assert.deepEqual(built.map(b => b.section), ['leg_ne', 'leg_nw']);
+  assert.ok(rosie.lines.includes('The north-east leg is already taken. Try another leg!'));
+  assert.equal(rosie.lines.filter(line => line === 'The south-west leg is yours!').length, 1);
+  assert.deepEqual(steve.lines, []);
+  const state = planState(dir, readPlan(dir));
+  assert.equal(state.claims.get('leg_sw').child, true);
+  assert.equal(state.claims.get('leg_se').child, true);
 });
 
 test('"you do it" starts the leg at once instead of waiting out the offer', { timeout: 20000 }, async (t) => {

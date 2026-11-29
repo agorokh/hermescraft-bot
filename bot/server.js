@@ -191,6 +191,12 @@ const chatRepeatGuard = createChatRepeatGuard();
 
 function refusePublicChat(message, fromRouter) {
   if (fromRouter === true || String(message).trimStart().startsWith('/')) return null;
+  // Studio stays armed through the mode change at the end of the sitting.
+  const studioRefusal = refuseStudioChat(message, studioSessionOn());
+  if (studioRefusal) {
+    log(`[chat-studio] not sent: ${String(message).slice(0, 80)}`);
+    return studioRefusal;
+  }
   // Under open sky, "underground" / "dark down here" is wrong (#592 finding 2).
   const here = { sky: 'unknown' };
   try {
@@ -249,6 +255,7 @@ import { STUDIO_NO_REMOTE_PLACEMENT, studioSessionOn } from './lib/studio_flight
 import { cancelBackgroundTask } from './lib/task_cancel.js';
 import { ROUTER_CHAT, chatRepeatRefusal, createChatRepeatGuard } from './lib/chat_repeat.js';
 import { refuseSkyClaim } from './lib/chat_sky_claim.js';
+import { refuseStudioChat } from './lib/chat_studio.js';
 import { startSurvivalTick } from './lib/survival.js';
 
 let _bark_tear_down = null;
@@ -1041,11 +1048,9 @@ async function handleIntentRouterActionResult({ username, route, result, channel
 }
 
 async function handleChat(username, message) {
-  // "mine" / "you do it" while a studio section is on offer (by this character
-  // or by another one) is the answer to that offer, not a line for the router
-  // or the brain.
+  // Studio choices and offer answers are handled before the intent router.
   if (_studio?.onChat(username, message)) {
-    log(`[Studio] <${username}> answered an open offer: ${String(message).slice(0, 60)}`);
+    log(`[Studio] <${username}> made a section choice: ${String(message).slice(0, 60)}`);
     return;
   }
   const knownNames = buildKnownNames(getMyName(), getNearbyPlayerNames());
